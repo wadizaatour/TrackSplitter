@@ -370,11 +370,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-
-// Set page title
-// useHead({
-//   title: 'Track Splitter - Separate Your Music'
-// })
+import { useBasicSeparator } from '~/composables/useBasicSeparator'
 
 // State
 const fileInput = ref<HTMLInputElement>()
@@ -421,6 +417,8 @@ const formatTime = (seconds: number): string => {
   return `${minutes}:${remainingSeconds.toString().padStart(2, '0')}`
 }
 
+// Basic separation composable
+const { isProcessing: sepProcessing, progress: sepProgress, error: sepError, separate } = useBasicSeparator()
 
 // File handling
 const triggerFileSelect = () => {
@@ -455,7 +453,7 @@ const setCurrentFileFromFile = async (file: File) => {
     id: Date.now().toString(),
     name: file.name,
     file,
-    duration: 180, // Mock 3 minutes
+    duration: 180, // Will be updated after separation
     size: file.size,
     type: file.type,
     url: URL.createObjectURL(file)
@@ -467,45 +465,40 @@ const setCurrentFileFromFile = async (file: File) => {
 // Processing
 const startSeparation = async () => {
   if (!currentFile.value) return
-  
   isProcessing.value = true
   processingProgress.value = 0
   processingStage.value = 'analyzing'
   estimatedTime.value = separationMethod.value === 'ai-enhanced' ? 30 : 10
-  
-  // Simulate processing
-  const interval = setInterval(() => {
-    processingProgress.value += 2
-    estimatedTime.value = Math.max(0, estimatedTime.value - 0.2)
-    
-    if (processingProgress.value >= 30 && processingStage.value === 'analyzing') {
-      processingStage.value = 'separating'
-    } else if (processingProgress.value >= 80 && processingStage.value === 'separating') {
-      processingStage.value = 'generating'
-    }
-    
-    if (processingProgress.value >= 100) {
-      clearInterval(interval)
-      completeSeparation()
-    }
-  }, 100)
-}
 
-const completeSeparation = () => {
-  isProcessing.value = false
-  processingStage.value = 'complete'
-  
-  // Generate mock separated tracks
-  separatedTracks.value = selectedStems.value.map(stem => ({
-    id: `${stem}_${Date.now()}`,
-    name: `${currentFile.value.name}_${stem}`,
-    type: stem,
-    duration: currentFile.value.duration,
-    volume: 1,
-    isMuted: false,
-    isPlaying: false,
-    url: currentFile.value.url // Mock URL
-  }))
+  try {
+    // Only implement basic separation for now
+    if (separationMethod.value === 'basic') {
+      processingStage.value = 'separating'
+      // Use the composable
+      const stems = await separate(currentFile.value.file, selectedStems.value)
+      separatedTracks.value = stems.map(stem => ({
+        id: `${stem.type}_${Date.now()}`,
+        name: `${currentFile.value.name}_${stem.type}`,
+        type: stem.type,
+        duration: stem.duration,
+        volume: 1,
+        isMuted: false,
+        isPlaying: false,
+        url: stem.url
+      }))
+      processingProgress.value = 100
+      processingStage.value = 'complete'
+    } else {
+      // AI separation not implemented
+      alert('AI separation is not implemented yet. Please use Basic Separation.')
+    }
+  } catch (e) {
+    console.error('Separation failed:', e)
+    separatedTracks.value = []
+    processingStage.value = 'error'
+  } finally {
+    isProcessing.value = false
+  }
 }
 
 // Playback controls
@@ -521,7 +514,6 @@ const toggleTrackPlayback = (trackId: string) => {
 const setTrackVolume = (trackId: string, event: Event) => {
   const target = event.target as HTMLInputElement
   const volume = parseFloat(target.value)
-  
   const track = separatedTracks.value.find(t => t.id === trackId)
   if (track) {
     track.volume = volume
@@ -537,7 +529,6 @@ const toggleTrackMute = (trackId: string) => {
 
 // Download functions
 const downloadTrack = (track: any) => {
-  // Create a mock download
   const link = document.createElement('a')
   link.href = track.url
   link.download = `${track.name}.${outputFormat.value}`
